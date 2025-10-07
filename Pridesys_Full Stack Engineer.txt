@@ -1,0 +1,5 @@
+Rank	Total Score	Name
+1	0.34661	fake_REVE_Web.pdf
+2	0.34661	Cynthia_Dwayne_ZMEuRlX.pdf
+3	0.29571	fake_DSI_full_stack_web_v5PWQRo.pdf
+4	0.18789	fake_DSI_full_stack_web_v6LIhzq.pdf

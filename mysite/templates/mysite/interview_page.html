@@ -1,0 +1,384 @@
+{% extends 'mysite/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <h2 class="mb-3">Interview Question Generator</h2>
+            
+            {% if job_data %}
+            <div class="alert alert-info">
+                <strong>Selected Job:</strong> {{ job_data.title }} at {{ job_data.company_name }}
+            </div>
+            {% endif %}
+            
+            <p class="text-muted">Generate personalized interview questions based on job requirements and candidate qualifications.</p>
+        </div>
+    </div>
+    
+    <div class="row">
+        <!-- Candidate Selection Panel -->
+        <div class="col-md-4">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Select Candidate</h5>
+                </div>
+                <div class="card-body">
+                    {% if ranked_resumes %}
+                        <div class="list-group candidate-list">
+                            {% for resume in ranked_resumes %}
+                                <a href="#" class="list-group-item list-group-item-action candidate-item" 
+                                   data-name="{{ resume.name }}" 
+                                   data-score="{{ resume.score|default:'N/A' }}"
+                                   data-experience="{{ resume.experience|default:'Not specified' }}">
+                                    <div class="d-flex w-100 justify-content-between">
+                                        <h5 class="mb-1">{{ resume.name }}</h5>
+                                        <span class="badge {% if resume.score >= 80 %}bg-success{% elif resume.score >= 60 %}bg-warning{% else %}bg-danger{% endif %}">
+                                            {{ resume.score|default:'N/A' }}
+                                        </span>
+                                    </div>
+                                    <p class="mb-1">{% if resume.experience %}{{ resume.experience }}{% else %}Experience not specified{% endif %}</p>
+                                    <small class="text-muted">{{ resume.email }}</small>
+                                </a>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="alert alert-warning">
+                            No candidates available for this job. Please select a job with applications.
+                        </div>
+                        <div class="text-center mt-3">
+                            <a href="{% url 'job-listings' %}" class="btn btn-outline-primary">View All Jobs</a>
+                        </div>
+                    {% endif %}
+                </div>
+                
+                <!-- Selected Candidate Info -->
+                <div id="candidateInfoPanel" class="card-footer bg-light" style="display: none;">
+                    <h6 class="mb-2">Selected Candidate:</h6>
+                    <div id="candidateInfo"></div>
+                </div>
+            </div>
+            
+            <!-- Quick Tips Panel -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0">Interview Tips</h5>
+                </div>
+                <div class="card-body">
+                    <ul class="small">
+                        <li>Start with easier questions to make the candidate comfortable</li>
+                        <li>Follow up on vague answers to get specific examples</li>
+                        <li>Allow time for the candidate to think before answering</li>
+                        <li>Take notes during the interview</li>
+                        <li>End by asking if they have questions for you</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Question Generator Panel -->
+        <div class="col-md-8">
+            <div class="card shadow-sm">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">Interview Questions</h5>
+                </div>
+                <div class="card-body">
+                    <form id="questionForm" method="post">
+                        {% csrf_token %}
+                        
+                        <div class="form-group mb-3">
+                            <label for="job_title">Job Title:</label>
+                            <input type="text" class="form-control" id="job_title" name="job_title" 
+                                   value="{% if job_data %}{{ job_data.title }}{% endif %}" required>
+                        </div>
+                        
+                        <div class="form-group mb-3">
+                            <label for="job_description">Job Description:</label>
+                            <textarea class="form-control" id="job_description" name="job_description" rows="4" required>{% if job_data %}{{ job_data.details }}
+{{ job_data.responsibilities }}{% endif %}</textarea>
+                        </div>
+                        
+                        <div class="form-group mb-3">
+                            <label for="resume_name">Selected Candidate:</label>
+                            <input type="text" class="form-control" id="resume_name" name="resume_name" readonly>
+                            <div class="form-text text-muted">Click on a candidate from the list to select them.</div>
+                        </div>
+                        
+                        <input type="hidden" id="resume_score" name="resume_score" value="">
+                        <input type="hidden" id="experience" name="experience" value="">
+                        
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-primary" id="generateBtn">Generate Questions</button>
+                        </div>
+                    </form>
+                    
+                    <div class="mt-4" id="questionsContainer" style="display: none;">
+                        <div class="card">
+                            <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                                <h5 class="mb-0">Generated Questions</h5>
+                                <div>
+                                    <button class="btn btn-sm btn-outline-secondary me-2" id="copyBtn">
+                                        <i class="fa fa-copy"></i> Copy
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-primary" id="printBtn">
+                                        <i class="fa fa-print"></i> Print
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <div id="questionsList" class="question-content"></div>
+                            </div>
+                            <div class="card-footer text-muted">
+                                <small>These questions are generated based on the job description and candidate profile. Customize them as needed during the interview.</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Handle candidate selection
+        const candidateItems = document.querySelectorAll('.candidate-item');
+        const resumeNameInput = document.getElementById('resume_name');
+        const resumeScoreInput = document.getElementById('resume_score');
+        const experienceInput = document.getElementById('experience');
+        const candidateInfoPanel = document.getElementById('candidateInfoPanel');
+        const candidateInfo = document.getElementById('candidateInfo');
+        
+        candidateItems.forEach(item => {
+            item.addEventListener('click', function(e) {
+                e.preventDefault();
+                
+                // Remove active class from all items
+                candidateItems.forEach(i => i.classList.remove('active'));
+                
+                // Add active class to clicked item
+                this.classList.add('active');
+                
+                // Set form values
+                const name = this.dataset.name;
+                const score = this.dataset.score;
+                const experience = this.dataset.experience;
+                
+                resumeNameInput.value = name;
+                resumeScoreInput.value = score;
+                experienceInput.value = experience;
+                
+                // Show candidate info panel
+                candidateInfoPanel.style.display = 'block';
+                candidateInfo.innerHTML = `
+                    <strong>${name}</strong><br>
+                    <span class="badge ${score >= 80 ? 'bg-success' : score >= 60 ? 'bg-warning' : 'bg-danger'} me-2">Score: ${score}</span>
+                    <small class="text-muted">${experience}</small>
+                `;
+            });
+        });
+        
+        // Handle form submission
+        const questionForm = document.getElementById('questionForm');
+        const questionsContainer = document.getElementById('questionsContainer');
+        const questionsList = document.getElementById('questionsList');
+        const generateBtn = document.getElementById('generateBtn');
+        
+        questionForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            if (!resumeNameInput.value) {
+                alert('Please select a candidate first.');
+                return;
+            }
+            
+            // Show loading state
+            generateBtn.disabled = true;
+            generateBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Generating...';
+            
+            // Create FormData object
+            const formData = new FormData(questionForm);
+            
+            // Send AJAX request
+            fetch('', {
+                method: 'POST',
+                body: formData,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    // Display questions
+                    questionsList.innerHTML = '';
+                    
+                    // Convert markdown headings to HTML
+                    const questionHtml = data.questions.map((q, index) => {
+                        if (q.startsWith('##')) {
+                            return `<h4 class="mt-4 mb-3">${q.replace('##', '').trim()}</h4>`;
+                        } else if (q === '') {
+                            return '<hr>';
+                        } else {
+                            return `<p class="question-item">${q}</p>`;
+                        }
+                    }).join('');
+                    
+                    questionsList.innerHTML = questionHtml;
+                    questionsContainer.style.display = 'block';
+                    
+                    // Scroll to questions
+                    questionsContainer.scrollIntoView({behavior: 'smooth'});
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('An error occurred while generating questions: ' + error.message);
+            })
+            .finally(() => {
+                // Reset button state
+                generateBtn.disabled = false;
+                generateBtn.innerHTML = 'Generate Questions';
+            });
+        });
+        
+        // Handle copy button
+        const copyBtn = document.getElementById('copyBtn');
+        copyBtn.addEventListener('click', function() {
+            const candidateName = resumeNameInput.value;
+            const jobTitle = document.getElementById('job_title').value;
+            
+            // Format text for copying
+            let copyText = `INTERVIEW QUESTIONS FOR: ${candidateName}\n`;
+            copyText += `POSITION: ${jobTitle}\n\n`;
+            
+            // Get all the text content, preserving some formatting
+            const questions = questionsList.querySelectorAll('h4, p');
+            questions.forEach(el => {
+                if (el.tagName === 'H4') {
+                    copyText += `\n${el.textContent.toUpperCase()}\n`;
+                } else {
+                    copyText += `${el.textContent}\n`;
+                }
+            });
+            
+            // Copy to clipboard
+            navigator.clipboard.writeText(copyText)
+                .then(() => {
+                    // Show temporary success message
+                    const originalText = copyBtn.innerHTML;
+                    copyBtn.innerHTML = '<i class="fa fa-check"></i> Copied!';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = originalText;
+                    }, 2000);
+                })
+                .catch(err => {
+                    console.error('Could not copy text: ', err);
+                    alert('Failed to copy to clipboard');
+                });
+        });
+        
+        // Handle print button
+        const printBtn = document.getElementById('printBtn');
+        printBtn.addEventListener('click', function() {
+            const candidateName = resumeNameInput.value;
+            const jobTitle = document.getElementById('job_title').value;
+            const score = resumeScoreInput.value;
+            const experience = experienceInput.value;
+            
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(`
+                <html>
+                <head>
+                    <title>Interview Questions for ${candidateName}</title>
+                    <style>
+                        body { font-family: Arial, sans-serif; margin: 30px; line-height: 1.6; }
+                        .header { margin-bottom: 30px; }
+                        h1 { color: #333; margin-bottom: 5px; }
+                        h2 { color: #555; font-size: 18px; margin-top: 0; margin-bottom: 20px; }
+                        .candidate-info { background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 25px; }
+                        h4 { margin-top: 25px; color: #0056b3; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; }
+                        p { margin: 12px 0; }
+                        .question-item { margin-bottom: 15px; }
+                        footer { margin-top: 50px; font-size: 12px; color: #6c757d; border-top: 1px solid #dee2e6; padding-top: 15px; }
+                    </style>
+                </head>
+                <body>
+                    <div class="header">
+                        <h1>Interview Questions</h1>
+                        <h2>Position: ${jobTitle}</h2>
+                    </div>
+                    
+                    <div class="candidate-info">
+                        <strong>Candidate:</strong> ${candidateName}<br>
+                        <strong>Resume Score:</strong> ${score}<br>
+                        <strong>Experience:</strong> ${experience}<br>
+                        <strong>Date:</strong> ${new Date().toLocaleDateString()}
+                    </div>
+                    
+                    <div>${questionsList.innerHTML}</div>
+                    
+                    <footer>
+                        Generated by Smart Recruitment System | ${new Date().toLocaleString()}
+                    </footer>
+                </body>
+                </html>
+            `);
+            printWindow.document.close();
+            
+            // Wait a moment for styles to apply before printing
+            setTimeout(() => {
+                printWindow.print();
+            }, 500);
+        });
+    });
+</script>
+
+<style>
+    .candidate-list {
+        max-height: 350px;
+        overflow-y: auto;
+    }
+    
+    .question-content h4 {
+        color: #0056b3;
+        margin-top: 20px;
+        font-weight: bold;
+        border-bottom: 1px solid #dee2e6;
+        padding-bottom: 8px;
+    }
+    
+    .question-item {
+        margin-bottom: 12px;
+    }
+    
+    .candidate-item.active {
+        background-color: #e8f4ff;
+        border-color: #007bff;
+        box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+    }
+    
+    #candidateInfo {
+        line-height: 1.6;
+    }
+    
+    /* Responsive adjustments */
+    @media (max-width: 768px) {
+        .container {
+            padding: 0 15px;
+        }
+        
+        .col-md-4, .col-md-8 {
+            margin-bottom: 20px;
+        }
+    }
+</style>
+{% endblock %} 
